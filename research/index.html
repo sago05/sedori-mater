@@ -97,7 +97,8 @@ const S = {
   view: 'search', query: '', results: null, searching: false,
   product: null, loading: false, error: '', vars: null,
   period: 90, onlyEvents: true, vis: [1, 1, 1, 1, 1, 1, 1, 1], hover: null,
-  zoom: false, img: 0, settings: false, tokens: null
+  zoom: false, img: 0, settings: false, tokens: null,
+  fee: load('fee', { rate: 10, fba: 500 }), cost: load('cost', {})
 };
 function load(k, d) { try { const v = localStorage.getItem('rt_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
 function save(k, v) { try { localStorage.setItem('rt_' + k, JSON.stringify(v)); } catch (e) {} }
@@ -199,6 +200,31 @@ function viewSearch() {
   return header() + `<main>${body}${tokenLine()}</main>`;
 }
 function tokenLine() { return S.tokens != null ? `<div class="small muted" style="padding:6px 12px">Keepa残りトークン ${num(S.tokens)}</div>` : ''; }
+
+// ------------------------------------------------------------ FBA粗利
+// Lambdaが p.fees[i]（コンディションごとの正確な手数料）を返したらそれを使い、なければ設定の率と金額で計算する
+function feeOf(p, i, price) {
+  const f = p && p.fees && p.fees[i];
+  if (f && f.total != null) return { total: f.total, exact: true };
+  return { total: Math.round(price * S.fee.rate / 100) + S.fee.fba, exact: false };
+}
+function gpOf(p, i, price) {
+  if (price == null) return null;
+  const cost = (p && S.cost[p.asin]) || 0;
+  const fe = feeOf(p, i, price);
+  const g = price - fe.total - cost;
+  return { g, fee: fe.total, exact: fe.exact, rate: cost ? g / price * 100 : null };
+}
+function gpCell(p, i, price) {
+  const r = gpOf(p, i, price);
+  if (!r) return '―';
+  const col = r.g >= 0 ? '#15803D' : '#B91C1C';
+  return `<span style="color:${col};font-weight:700">${yen(r.g)}</span>${r.rate != null ? `<br><span style="font-size:10px;color:${col}">${r.rate.toFixed(1)}%</span>` : ''}`;
+}
+function updateGp() {
+  const p = S.product; if (!p || !KD) return;
+  COND.forEach((c, i) => { const el = document.getElementById('gp' + i); if (el) el.innerHTML = gpCell(p, i, KD.last.mins[i]); });
+}
 
 // ------------------------------------------------------------ 商品画面の計算
 function calc(p) {
@@ -359,11 +385,22 @@ function viewProduct() {
   const condTable = `<div class="ctab">
     <div class="hd" style="background:#FAFBFC"></div>${COND.map((c) => `<div class="hd">${c}</div>`).join('')}
     <div class="lb">最安値</div>${COND.map((c, i) => `<div style="font-size:12px;font-weight:700">${yen(k.last.mins[i])}</div>`).join('')}
+    <div class="lb">FBA粗利</div>${COND.map((c, i) => `<div id="gp${i}" style="font-size:12px">${gpCell(p, i, k.last.mins[i])}</div>`).join('')}
     <div class="lb">出品</div>${COND.map((c, i) => `<div>${k.last.counts[i]}人</div>`).join('')}
     <div class="lb">売れた</div>${COND.map((c, i) => `<div style="font-weight:700;color:var(--org)">${k.sold[i]}件</div>`).join('')}
     <div class="lb">平均販売</div>${COND.map((c, i) => `<div>${yen(k.avg[i])}</div>`).join('')}
     <div class="lb">月ペース</div>${COND.map((c, i) => `<div class="muted">${(k.sold[i] * 30 / k.n).toFixed(1)}件</div>`).join('')}
   </div>`;
+
+  const exactN = COND.filter((c, i) => k.last.mins[i] != null && feeOf(p, i, k.last.mins[i]).exact).length;
+  const gpPanel = `<section class="sec" style="padding:10px 12px">
+    <div style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end">
+      <label class="small" style="display:flex;flex-direction:column;gap:3px">仕入れ値（円）<input id="gpcost" type="number" inputmode="numeric" min="0" placeholder="未入力" value="${S.cost[p.asin] || ''}" style="width:130px;height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px"></label>
+      <label class="small" style="display:flex;flex-direction:column;gap:3px">販売手数料（%）<input id="gprate" type="number" inputmode="decimal" min="0" step="0.1" value="${S.fee.rate}" style="width:90px;height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px"></label>
+      <label class="small" style="display:flex;flex-direction:column;gap:3px">FBA手数料（円）<input id="gpfba" type="number" inputmode="numeric" min="0" value="${S.fee.fba}" style="width:100px;height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px"></label>
+    </div>
+    <div class="small muted" style="margin-top:6px;line-height:1.5">FBA粗利＝最安値−販売手数料−FBA配送代行手数料−仕入れ値。${exactN ? `<b style="color:#15803D">Amazonの手数料見積もり（実額）で計算中</b>（${exactN}コンディション）` : '手数料は上の設定値で計算しています。'}仕入れ値は商品ごとに、この端末に保存されます。</div>
+  </section>`;
 
   // 分布
   const allPr = [].concat.apply([], k.prices).map((x) => x.p);
@@ -436,6 +473,7 @@ function viewProduct() {
       </div>${periodSeg()}
     </section>
     ${condTable}
+    ${gpPanel}
     <section class="sec" style="padding:12px 6px 14px">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:0 6px;align-items:baseline"><h2>価格履歴</h2><span class="muted" style="font-size:11px">Keepaデータ · ${PERIODS.find((x) => x[0] === S.period)[1]} · グラフを触って左右になぞる</span></div>
       <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:4px;padding:0 6px">${LN.map((nm, i) => `<button class="tg ${S.vis[i] ? '' : 'off'}" data-act="vis" data-v="${i}" aria-pressed="${!!S.vis[i]}"><i style="background:${S.vis[i] ? LC[i] : '#D5D9E0'}"></i>${nm}</button>`).join('')}</div>
@@ -549,6 +587,18 @@ document.addEventListener('submit', (e) => {
     e.preventDefault();
     S.cfg = { api: document.getElementById('cfa').value.trim(), token: document.getElementById('cft').value.trim() };
     save('cfg', S.cfg); S.settings = false; route();
+  }
+});
+
+document.addEventListener('input', (e) => {
+  const id = e.target.id;
+  if (id === 'gpcost' && S.product) {
+    const v = parseInt(e.target.value, 10);
+    if (v > 0) S.cost[S.product.asin] = v; else delete S.cost[S.product.asin];
+    save('cost', S.cost); updateGp();
+  } else if (id === 'gprate' || id === 'gpfba') {
+    const r = parseFloat(document.getElementById('gprate').value), fb = parseInt(document.getElementById('gpfba').value, 10);
+    S.fee = { rate: isNaN(r) ? 10 : r, fba: isNaN(fb) ? 500 : fb }; save('fee', S.fee); updateGp();
   }
 });
 

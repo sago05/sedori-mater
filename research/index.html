@@ -77,7 +77,7 @@ table.d th.c1,table.d th.c2{z-index:3;background:#FAFBFC}
 .modal{position:fixed;inset:0;z-index:50;background:rgba(22,24,29,.72);display:flex;align-items:center;justify-content:center;padding:14px}
 .mbox{width:100%;max-width:520px;background:#fff;border-radius:14px;overflow:hidden}
 label.f{display:block;font-size:13px;margin-top:10px}
-label.f input{display:block;width:100%;height:44px;margin-top:4px;border:1px solid #CBD0D8;border-radius:10px;padding:0 12px;font-size:16px}
+label.f input,label.f textarea{display:block;width:100%;height:44px;margin-top:4px;border:1px solid #CBD0D8;border-radius:10px;padding:0 12px;font-size:16px}
 </style>
 </head>
 <body>
@@ -126,7 +126,12 @@ async function api(params) {
 // ------------------------------------------------------------ 画面の切り替え
 function route() {
   const m = location.hash.match(/^#\/p\/([A-Z0-9]{10})/i);
+  const bm = location.hash.match(/^#\/buy(?:\/([A-Z0-9]+))?/i);
   if (m) openProduct(m[1].toUpperCase());
+  else if (bm) {
+    S.view = 'buy'; S.lst = null; render(); loadBuyList();
+    if (bm[1] && (!S.buy.look || S.buy.look.asin !== bm[1].toUpperCase())) { S.buy.pre = bm[1].toUpperCase(); doLookup(bm[1]); }
+  }
   else { S.view = 'search'; render(); }
 }
 window.addEventListener('hashchange', route);
@@ -164,6 +169,7 @@ function header() {
     <form id="sf"><label for="q" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">ASINまたはキーワード</label>
       <input id="q" enterkeyhint="search" placeholder="ASIN または キーワード" value="${esc(S.query)}" autocomplete="off">
       <button class="btnb" type="submit">検索</button></form>
+    <a class="icon" href="#/buy" aria-label="仕入れ入力" title="仕入れ入力・出品" style="text-decoration:none;${S.view === 'buy' ? 'background:#EEF2FF;border-color:var(--blue)' : ''}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${S.view === 'buy' ? '#1D4ED8' : '#3B414D'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></a>
     <button class="icon" data-act="settings" aria-label="設定"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3B414D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>`;
 }
@@ -461,6 +467,7 @@ function viewProduct() {
           <span class="small muted">現在のランキング <b style="font-size:16px;color:var(--red)">${p.rankNow ? num(p.rankNow) + '位' : '―'}</b></span>
           <span class="small muted">${p.cached ? '保存データ' : 'Keepaから取得'} ${new Date(p.fetchedAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}</span>
           <button data-act="refresh" style="min-height:30px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;background:#fff;font-size:12px;color:var(--blue)">${S.loading ? '更新中…' : '最新に更新'}</button>
+          <a href="#/buy/${esc(p.asin)}" style="display:inline-flex;align-items:center;min-height:30px;padding:0 10px;border-radius:8px;background:var(--blue);color:#fff;font-size:12px;font-weight:700;text-decoration:none">仕入れ登録</a>
         </div>
         ${headVars}
       </div>
@@ -547,10 +554,209 @@ function settingsModal() {
     </form></div></div>`;
 }
 
+// ------------------------------------------------------------ 仕入れ入力・出品
+const SKU_COND = ['NN', 'UL', 'UV', 'UG', 'UA'];   // SKUに入れるコンディション記号
+const TARGET = 0.12;                               // 目標利益率
+const todayIso = () => { const d = new Date(Date.now() + 9 * 3600000); return d.toISOString().slice(0, 10); };
+S.buy = { look: null, looking: false, lookErr: '', list: null, listErr: '', saving: false, msg: '', pre: '' };
+S.lst = null;   // 出品モーダルの状態
+S.sup = load('sup', []);
+S.note = load('note', '動作確認済みです。目立つ傷はありません。付属品は写真に写っているものがすべてです。');
+
+async function apiPost(body) {
+  if (!S.cfg.api || !S.cfg.token) { S.settings = true; render(); throw new Error('設定が必要です'); }
+  const res = await fetch(S.cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(Object.assign({ t: S.cfg.token }, body)) });
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (!res.ok || data.error) throw new Error(data.error || ('通信エラー ' + res.status));
+  return data;
+}
+
+function makeSku(date, cond, asin, cost, qty) {
+  return String(date || todayIso()).replace(/-/g, '') + SKU_COND[cond] + asin + '5' + Math.round(cost) + '1' + qty;
+}
+
+async function loadBuyList() {
+  S.buy.listErr = '';
+  try { const d = await apiPost({ action: 'purchase_list' }); S.buy.list = d.items || []; } catch (e) { S.buy.listErr = e.message; }
+  if (S.view === 'buy') render();
+}
+
+async function doLookup(code) {
+  code = String(code || '').trim(); if (!code) return;
+  S.buy.looking = true; S.buy.lookErr = ''; S.buy.look = null; render();
+  try {
+    const d = await api({ action: 'lookup', code });
+    if (!d.items || !d.items.length) throw new Error('商品が見つかりませんでした');
+    S.buy.look = Object.assign({ code }, d.items[0]);
+  } catch (e) { S.buy.lookErr = e.message; }
+  S.buy.looking = false; render();
+}
+
+function viewBuy() {
+  const b = S.buy, L = b.look;
+  const inp = (id, label, attrs) => `<label class="f" style="flex:1 1 140px;margin-top:6px">${label}<input id="${id}" ${attrs || ''}></label>`;
+  const form = `<section class="sec">
+    <h2>仕入れを登録</h2>
+    <form id="lkf" style="display:flex;gap:6px;margin-top:8px"><input id="lkc" placeholder="ASIN または JAN（バーコードの数字）" inputmode="text" autocomplete="off" value="${esc(b.pre)}" style="flex:1;min-width:0;height:44px;border:1px solid #CBD0D8;border-radius:10px;padding:0 12px;font-size:16px"><button class="btnb" style="height:44px">商品を確認</button></form>
+    ${b.looking ? '<div class="small muted" style="margin-top:8px">Keepaで確認中…</div>' : ''}
+    ${b.lookErr ? `<div class="err" style="margin:8px 0 0">${esc(b.lookErr)}</div>` : ''}
+    ${L ? `<div style="display:flex;gap:10px;align-items:center;margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:10px">
+        ${L.image ? `<img class="thumb" src="${esc(L.image)}" alt="">` : '<div class="thumb"></div>'}
+        <div style="min-width:0;flex:1"><div style="font-size:14px;font-weight:700;line-height:1.35">${esc(L.title)}</div>
+        <div class="small muted" style="margin-top:3px">ASIN ${esc(L.asin)} · 順位 ${L.rank ? num(L.rank) + '位' : '―'} · 新 ${yen(L.newPrice)} / 中 ${yen(L.usedPrice)} · <a href="#/p/${esc(L.asin)}">ミニリサで見る</a></div></div></div>
+      <form id="bf">
+        <div style="display:flex;flex-wrap:wrap;gap:0 10px">
+          ${inp('b_date', '仕入日', `type="date" value="${todayIso()}"`)}
+          <label class="f" style="flex:1 1 180px;margin-top:6px">仕入先<input id="b_sup" list="suplist" autocomplete="off" placeholder="例：エコリングオークション" value="${esc(S.sup[0] || '')}"><datalist id="suplist">${S.sup.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></label>
+          ${inp('b_cost', '仕入原価（円・合計）', 'type="number" inputmode="numeric" min="0" required')}
+          ${inp('b_qty', '個数', 'type="number" inputmode="numeric" min="1" value="1"')}
+          ${inp('b_pt', '楽天ポイント倍率', 'type="number" inputmode="decimal" min="0" step="0.5" placeholder="なし"')}
+          ${inp('b_use', '使用ポイント', 'type="number" inputmode="numeric" min="0" placeholder="0"')}
+          <label class="f" style="flex:1 1 140px;margin-top:6px">コンディション<select id="b_cond" style="display:block;width:100%;height:44px;margin-top:4px;border:1px solid #CBD0D8;border-radius:10px;padding:0 8px;font-size:16px;background:#fff">${COND.map((c, i) => `<option value="${i}" ${i === 3 ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+          <label class="f" style="flex:1 1 140px;margin-top:6px">発送方法<select id="b_ship" style="display:block;width:100%;height:44px;margin-top:4px;border:1px solid #CBD0D8;border-radius:10px;padding:0 8px;font-size:16px;background:#fff">${['自己発送', 'FBA'].map((c) => `<option ${load('ship', '自己発送') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        </div>
+        <label class="f">備考<input id="b_memo" placeholder="付属品・状態メモなど"></label>
+        <button class="btnb" style="width:100%;height:46px;margin-top:12px" ${b.saving ? 'disabled' : ''}>${b.saving ? '登録中…' : '仕入れ受付に登録'}</button>
+      </form>` : ''}
+    ${b.msg ? `<div class="small" style="margin-top:8px;color:#15803D;font-weight:700">${esc(b.msg)}</div>` : ''}
+  </section>`;
+
+  let list;
+  if (b.listErr) list = `<div class="err">${esc(b.listErr)}</div>`;
+  else if (!b.list) list = '<div class="load"><div class="spin"></div>仕入れ受付を読み込み中…</div>';
+  else if (!b.list.length) list = '<div class="small muted" style="padding:12px">登録された仕入れはまだありません</div>';
+  else list = b.list.slice().reverse().map((r) => {
+    const done = r['転記'] === '済', listed = String(r['出品状態'] || '').indexOf('出品済') === 0;
+    return `<div style="padding:10px 12px;border-top:1px solid var(--line2);${done ? 'opacity:.55' : ''}">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="font-size:13px;line-height:1.35">${esc(r['商品名'])}</b><span class="small muted" style="white-space:nowrap">${esc(String(r['仕入日']).slice(0, 10))}</span></div>
+      <div class="small muted" style="margin-top:3px;display:flex;flex-wrap:wrap;gap:2px 10px"><span>${esc(r['仕入先'])}</span><span>原価 <b style="color:var(--ink)">${yen(r['仕入原価'])}</b> × ${esc(r['個数'] || 1)}</span><span>${esc(r['コンディション'])}</span><span>${esc(r['発送方法'])}</span>${r['SKU'] ? `<span>SKU ${esc(r['SKU'])}</span>` : ''}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center">
+        ${listed ? `<span class="chip" style="background:#DCFCE7;color:#166534;font-weight:700">${esc(r['出品状態'])}</span>` : (r['ASIN'] ? `<button data-act="listopen" data-v="${esc(r['受付ID'])}" style="min-height:36px;padding:0 14px;border:0;border-radius:8px;background:#F59E0B;color:#fff;font-weight:700">Amazonに出品</button>` : '')}
+        ${done ? '<span class="chip" style="background:#F1F3F6;color:#4B5160">管理表に転記済</span>' : '<span class="chip" style="background:#EEF2FF;color:var(--blue)">転記待ち</span>'}
+      </div></div>`;
+  }).join('');
+
+  return header() + `<main>${form}
+    <section class="sec" style="padding:0"><div style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center"><h2>仕入れ受付</h2><button data-act="buyreload" style="min-height:32px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;background:#fff;font-size:12px;color:var(--blue)">再読み込み</button></div>
+    <div class="small muted" style="padding:0 12px 8px">「転記待ち」の仕入れは、Claudeに「仕入れを転記して」と頼むと、管理IDを振って2026年度シートに書き込みます。</div>${list}</section>
+    ${tokenLine()}</main>${S.lst ? listModal() : ''}`;
+}
+
+async function saveBuy() {
+  const L = S.buy.look; if (!L) return;
+  const v = (id) => document.getElementById(id).value.trim();
+  const cost = parseInt(v('b_cost'), 10);
+  if (!(cost >= 0)) { S.buy.lookErr = '仕入原価を入れてください'; render(); return; }
+  const sup = v('b_sup'), ship = v('b_ship');
+  const cond = +v('b_cond');
+  const item = { '仕入日': v('b_date'), 'ASIN': L.asin, 'JAN': /^\d{8,14}$/.test(L.code) ? L.code : '', '商品名': L.title, '仕入先': sup,
+    '仕入原価': cost, '楽天ポイント倍率': v('b_pt'), '使用ポイント': v('b_use'), '個数': parseInt(v('b_qty'), 10) || 1,
+    'コンディション': COND[cond], '発送方法': ship, '出品状態': '未出品', '備考': v('b_memo') };
+  S.buy.saving = true; S.buy.msg = ''; render();
+  try {
+    await apiPost({ action: 'purchase_add', item });
+    if (sup) { S.sup = [sup].concat(S.sup.filter((x) => x !== sup)).slice(0, 15); save('sup', S.sup); }
+    save('ship', ship);
+    S.buy.msg = '登録しました：' + L.title.slice(0, 30); S.buy.look = null; S.buy.pre = '';
+    loadBuyList();
+  } catch (e) { S.buy.lookErr = e.message; }
+  S.buy.saving = false; render();
+}
+
+// ---- 出品モーダル
+function lstProfit(m) {
+  if (!m.price) return null;
+  const f = m.fee;
+  const fee = f ? Math.round(m.price * (f.rate != null ? f.rate : S.fee.rate / 100)) + (m.ch === 'FBA' ? f.fba : 0)
+    : Math.round(m.price * S.fee.rate / 100) + (m.ch === 'FBA' ? S.fee.fba : 0);
+  const g = m.price - fee - m.ship - m.unit;
+  return { fee, g, rate: g / m.price };
+}
+function minPriceFor(m) {
+  const rate = m.fee && m.fee.rate != null ? m.fee.rate : S.fee.rate / 100;
+  const fixed = (m.ch === 'FBA' ? (m.fee ? m.fee.fba : S.fee.fba) : 0) + m.ship + m.unit;
+  return Math.ceil(fixed / (1 - rate - TARGET) / 10) * 10;
+}
+function listModal() {
+  const m = S.lst, pr = lstProfit(m), col = pr && pr.g >= 0 ? '#15803D' : '#B91C1C';
+  const sku = makeSku(m.date, m.cond, m.asin, m.cost, m.qty);
+  return `<div class="modal" role="dialog" aria-modal="true" aria-label="Amazonに出品"><div class="mbox" style="padding:14px;max-height:92vh;overflow:auto">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><h2 style="line-height:1.35">${esc(m.title)}</h2><button data-act="listclose" aria-label="閉じる" style="width:40px;height:40px;border:0;border-radius:10px;background:#F1F3F6;flex:0 0 auto">✕</button></div>
+    <div class="small muted" style="margin-top:4px">ASIN ${esc(m.asin)} · SKU <b style="color:var(--ink)">${esc(sku)}</b></div>
+    <div class="small" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:${m.restr == null ? '#F4F5F7' : m.restr.ok ? '#F0FDF4' : '#FEF2F2'};color:${m.restr == null ? 'var(--sub)' : m.restr.ok ? '#166534' : '#991B1B'}">${m.restr == null ? '出品制限を確認中…' : m.restr.err ? '出品制限を確認できませんでした：' + esc(m.restr.err) : m.restr.ok ? 'このコンディションで出品できます' : '出品制限があります：' + esc(m.restr.reasons.join(' / ') || '詳細不明')}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:0 10px">
+      <label class="f" style="flex:1 1 140px">コンディション<select id="l_cond" style="display:block;width:100%;height:44px;margin-top:4px;border:1px solid #CBD0D8;border-radius:10px;padding:0 8px;font-size:16px;background:#fff">${COND.map((c, i) => `<option value="${i}" ${i === m.cond ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label class="f" style="flex:1 1 140px">発送方法<div class="seg" style="display:flex;margin-top:4px">${['MFN', 'FBA'].map((c) => `<button type="button" data-act="lch" data-v="${c}" class="${m.ch === c ? 'on' : ''}" style="flex:1">${c === 'MFN' ? '自己発送' : 'FBA'}</button>`).join('')}</div></label>
+      <label class="f" style="flex:1 1 140px">販売価格（税込・円）<input id="l_price" type="number" inputmode="numeric" min="1" value="${m.price || ''}"></label>
+      ${m.ch === 'MFN' ? `<label class="f" style="flex:1 1 120px">送料の負担（円）<input id="l_ship" type="number" inputmode="numeric" min="0" value="${m.ship}"></label>` : ''}
+    </div>
+    <div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:13px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;text-align:center">
+      <div><div class="small muted">手数料${m.fee ? '' : '（概算）'}</div><b>${pr ? yen(pr.fee) : '―'}</b></div>
+      <div><div class="small muted">利益</div><b style="color:${col}">${pr ? yen(pr.g) : '―'}</b></div>
+      <div><div class="small muted">利益率</div><b style="color:${col}">${pr ? (pr.rate * 100).toFixed(1) + '%' : '―'}</b></div>
+    </div>
+    <div class="small muted" style="margin-top:6px">原価 ${yen(m.unit)}/個 · 利益率12%になる価格 <button type="button" data-act="lmin" style="border:0;background:none;color:var(--blue);font-weight:700;padding:0;text-decoration:underline">${yen(minPriceFor(m))}</button>${m.mkt ? ` · 同コンディション最安 <button type="button" data-act="lmkt" style="border:0;background:none;color:var(--blue);font-weight:700;padding:0;text-decoration:underline">${yen(m.mkt)}</button>` : ''}</div>
+    ${m.cond > 0 ? `<label class="f">コンディション説明<textarea id="l_note" rows="3" style="display:block;width:100%;margin-top:4px;border:1px solid #CBD0D8;border-radius:10px;padding:8px 12px;font-size:15px;font-family:inherit">${esc(m.note)}</textarea></label>` : ''}
+    ${m.err ? `<div class="err" style="margin:10px 0 0">${esc(m.err)}</div>` : ''}
+    ${m.done ? `<div class="small" style="margin-top:10px;color:#15803D;font-weight:700">Amazonが受け付けました（反映まで数分〜15分ほど）${m.ch === 'FBA' ? '。FBAの納品プランはセラーセントラルで作成してください' : ''}</div>` : `
+    <button data-act="${m.confirm ? 'lgo' : 'lask'}" style="width:100%;height:48px;margin-top:12px;border:0;border-radius:10px;background:${m.confirm ? '#B91C1C' : '#F59E0B'};color:#fff;font-weight:700;font-size:15px" ${m.busy || !m.price || (m.restr && m.restr.ok === false) ? 'disabled' : ''}>${m.busy ? '送信中…' : m.confirm ? `${yen(m.price)}・${m.ch === 'FBA' ? 'FBA' : '自己発送'}で出品する（確定）` : 'Amazonに出品する'}</button>
+    ${m.confirm ? '<div class="small muted" style="margin-top:6px;text-align:center">もう一度押すとAmazonに送信します</div>' : ''}`}
+  </div></div>`;
+}
+async function openListing(id) {
+  const r = (S.buy.list || []).find((x) => String(x['受付ID']) === String(id)); if (!r) return;
+  const cond = Math.max(0, COND.indexOf(r['コンディション']));
+  const qty = parseInt(r['個数'], 10) || 1, cost = Number(r['仕入原価']) || 0;
+  S.lst = { id, asin: String(r['ASIN']), title: r['商品名'], date: String(r['仕入日']).slice(0, 10), cond, qty, cost, unit: Math.round(cost / qty),
+    ch: r['発送方法'] === 'FBA' ? 'FBA' : 'MFN', ship: load('shipcost', 0), price: null, fee: null, mkt: null, restr: null, note: S.note };
+  render();
+  const m = S.lst;
+  checkRestr();
+  try {   // 同コンディションの最安値（ミニリサの商品データから）
+    const p = await api({ action: 'product', asin: m.asin });
+    if (S.lst !== m) return;
+    m.mins = p.days && p.days.length ? p.days[p.days.length - 1].mins : null;
+    m.mkt = m.mins ? m.mins[m.cond] : null;
+    if (!m.price) m.price = m.mkt || minPriceFor(m);
+    render(); refreshFee();
+  } catch (e) { if (!m.price) m.price = minPriceFor(m); render(); }
+}
+async function checkRestr() {
+  const m = S.lst; if (!m) return; m.restr = null; render();
+  try { m.restr = await apiPost({ action: 'restrictions', asin: m.asin, condition: m.cond }); } catch (e) { m.restr = { ok: null, err: e.message, reasons: [] }; }
+  if (S.lst === m) render();
+}
+let feeTimer = null;
+function refreshFee() {
+  clearTimeout(feeTimer);
+  feeTimer = setTimeout(async () => {
+    const m = S.lst; if (!m || !m.price) return;
+    try {
+      const d = await apiPost({ action: 'fees', asin: m.asin, prices: [m.price], fba: true });
+      if (S.lst === m && d.fees && d.fees[0]) { m.fee = d.fees[0]; render(); }
+    } catch (e) { /* 概算のまま */ }
+  }, 500);
+}
+async function submitListing() {
+  const m = S.lst; if (!m) return;
+  const noteEl = document.getElementById('l_note'); if (noteEl) { m.note = noteEl.value; S.note = m.note; save('note', m.note); }
+  const sku = makeSku(m.date, m.cond, m.asin, m.cost, m.qty);
+  m.busy = true; m.err = ''; render();
+  try {
+    const r = await apiPost({ action: 'list_item', sku, asin: m.asin, condition: m.cond, price: m.price, qty: m.qty, channel: m.ch, note: m.cond > 0 ? m.note : '' });
+    if (!r.ok) throw new Error('Amazonがエラーを返しました：' + (r.errors.join(' / ') || r.status));
+    m.done = true;
+    await apiPost({ action: 'purchase_update', id: m.id, fields: { 'SKU': sku, '出品状態': '出品済 ' + (m.ch === 'FBA' ? 'FBA' : '自己発送') + ' ' + m.price + '円', 'コンディション': COND[m.cond], '発送方法': m.ch === 'FBA' ? 'FBA' : '自己発送' } }).catch(() => {});
+    loadBuyList();
+  } catch (e) { m.err = e.message; m.confirm = false; }
+  m.busy = false; render();
+}
+
 // ------------------------------------------------------------ 描画とイベント
 function render() {
   const app = document.getElementById('app');
-  app.innerHTML = (S.view === 'product' ? viewProduct() : viewSearch()) + (S.settings ? settingsModal() : '');
+  app.innerHTML = (S.view === 'product' ? viewProduct() : S.view === 'buy' ? viewBuy() : viewSearch()) + (S.settings ? settingsModal() : '');
   if (S.view === 'product' && S.product && CH) { bindChart(); setHover(S.hover == null ? CH.n - 1 : S.hover); }
 }
 
@@ -583,6 +789,8 @@ function bindChart() {
 
 document.addEventListener('submit', (e) => {
   if (e.target.id === 'sf') { e.preventDefault(); const q = document.getElementById('q').value; document.getElementById('q').blur(); doSearch(q); }
+  if (e.target.id === 'lkf') { e.preventDefault(); const c = document.getElementById('lkc').value; S.buy.pre = c; S.buy.msg = ''; doLookup(c); return; }
+  if (e.target.id === 'bf') { e.preventDefault(); saveBuy(); return; }
   if (e.target.id === 'cf') {
     e.preventDefault();
     S.cfg = { api: document.getElementById('cfa').value.trim(), token: document.getElementById('cft').value.trim() };
@@ -592,6 +800,14 @@ document.addEventListener('submit', (e) => {
 
 document.addEventListener('input', (e) => {
   const id = e.target.id;
+  if (S.lst && (id === 'l_price' || id === 'l_ship')) {
+    const v = parseInt(e.target.value, 10);
+    if (id === 'l_price') { S.lst.price = v > 0 ? v : null; S.lst.confirm = false; refreshFee(); }
+    else { S.lst.ship = v > 0 ? v : 0; save('shipcost', S.lst.ship); }
+    const pos = e.target.selectionStart; render(); const el = document.getElementById(id); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (er) {} }
+    return;
+  }
+  if (S.lst && id === 'l_note') { S.lst.note = e.target.value; return; }
   if (id === 'gpcost' && S.product) {
     const v = parseInt(e.target.value, 10);
     if (v > 0) S.cost[S.product.asin] = v; else delete S.cost[S.product.asin];
@@ -603,6 +819,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  if (S.lst && e.target.id === 'l_cond') { S.lst.cond = +e.target.value; S.lst.mkt = S.lst.mins ? S.lst.mins[S.lst.cond] : null; S.lst.confirm = false; render(); checkRestr(); return; }
   if (e.target.dataset && e.target.dataset.act === 'events') { S.onlyEvents = e.target.checked; render(); }
 });
 
@@ -622,6 +839,14 @@ document.addEventListener('click', async (e) => {
   else if (a === 'zoom') { S.zoom = true; S.img = 0; render(); }
   else if (a === 'unzoom' || a === 'unzoom-bg') { S.zoom = false; render(); }
   else if (a === 'img') { S.img = +v; render(); }
+  else if (a === 'buyreload') { S.buy.list = null; render(); loadBuyList(); }
+  else if (a === 'listopen') { openListing(v); }
+  else if (a === 'listclose') { S.lst = null; render(); }
+  else if (a === 'lch' && S.lst) { S.lst.ch = v; S.lst.confirm = false; render(); }
+  else if (a === 'lmin' && S.lst) { S.lst.price = minPriceFor(S.lst); S.lst.confirm = false; render(); refreshFee(); }
+  else if (a === 'lmkt' && S.lst) { S.lst.price = S.lst.mkt; S.lst.confirm = false; render(); refreshFee(); }
+  else if (a === 'lask' && S.lst) { const n = document.getElementById('l_note'); if (n) S.lst.note = n.value; S.lst.confirm = true; render(); }
+  else if (a === 'lgo') { submitListing(); }
   else if (a === 'ping') {
     const msg = document.getElementById('cfmsg');
     const api0 = document.getElementById('cfa').value.trim(), t0 = document.getElementById('cft').value.trim();

@@ -453,11 +453,15 @@ function viewProduct() {
   </div>`;
 
   const exactN = COND.filter((c, i) => k.last.mins[i] != null && feeOf(p, i, k.last.mins[i]).exact).length;
+  // Amazonから商品カテゴリの手数料率が取れたら、その率を表示して変更できないようにする
+  const af = (p.fees || []).find((f) => f && f.rate != null);
+  const afFba = (p.fees || []).find((f) => f && f.fba != null);
+  const lockSt = 'background:#F1F3F6;color:#4B5160;border-color:#E3E6EB';
   const gpPanel = `<section class="sec" style="padding:10px 12px">
     <div style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end">
       <label class="small" style="display:flex;flex-direction:column;gap:3px">仕入れ値（円）<input id="gpcost" type="number" inputmode="numeric" min="0" placeholder="未入力" value="${S.cost[p.asin] || ''}" style="width:130px;height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px"></label>
-      <label class="small" style="display:flex;flex-direction:column;gap:3px">販売手数料（%）<input id="gprate" type="number" inputmode="decimal" min="0" step="0.1" value="${S.fee.rate}" style="width:90px;height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px"></label>
-      <label class="small" style="display:flex;flex-direction:column;gap:3px">FBA手数料（円）<input id="gpfba" type="number" inputmode="numeric" min="0" value="${S.fee.fba}" style="width:100px;height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px"></label>
+      <label class="small" style="display:flex;flex-direction:column;gap:3px">販売手数料（%）${af ? '<span style="font-size:10px;color:#15803D">Amazonの実際の率</span>' : ''}<input id="gprate" type="number" inputmode="decimal" min="0" step="0.1" value="${af ? +(af.rate * 100).toFixed(2) : S.fee.rate}" ${af ? 'readonly aria-readonly="true" tabindex="-1"' : ''} style="width:90px;height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px;${af ? lockSt : ''}"></label>
+      <label class="small" style="display:flex;flex-direction:column;gap:3px">FBA手数料（円）${afFba ? '<span style="font-size:10px;color:#15803D">Amazonの実額</span>' : ''}<input id="gpfba" type="number" inputmode="numeric" min="0" value="${afFba ? afFba.fba : S.fee.fba}" ${afFba ? 'readonly aria-readonly="true" tabindex="-1"' : ''} style="width:100px;height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px;${afFba ? lockSt : ''}"></label>
     </div>
     <div class="small muted" style="margin-top:6px;line-height:1.5">FBA粗利＝最安値−販売手数料−FBA配送代行手数料−仕入れ値。${exactN ? `<b style="color:#15803D">Amazonの手数料見積もり（実額）で計算中</b>（${exactN}コンディション）` : '手数料は上の設定値で計算しています。'}仕入れ値は商品ごとに、この端末に保存されます。</div>
   </section>`;
@@ -935,8 +939,9 @@ document.addEventListener('input', (e) => {
     const v = parseInt(e.target.value, 10);
     if (v > 0) S.cost[S.product.asin] = v; else delete S.cost[S.product.asin];
     save('cost', S.cost); updateGp();
-  } else if (id === 'gprate' || id === 'gpfba') {
-    const r = parseFloat(document.getElementById('gprate').value), fb = parseInt(document.getElementById('gpfba').value, 10);
+  } else if ((id === 'gprate' || id === 'gpfba') && !e.target.readOnly) {
+    const re = document.getElementById('gprate'), fe = document.getElementById('gpfba');
+    const r = re.readOnly ? S.fee.rate : parseFloat(re.value), fb = fe.readOnly ? S.fee.fba : parseInt(fe.value, 10);
     S.fee = { rate: isNaN(r) ? 10 : r, fba: isNaN(fb) ? 500 : fb }; save('fee', S.fee); updateGp();
   }
 });

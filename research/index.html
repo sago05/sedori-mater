@@ -78,10 +78,26 @@ table.d th.c1,table.d th.c2{z-index:3;background:#FAFBFC}
 .mbox{width:100%;max-width:520px;background:#fff;border-radius:14px;overflow:hidden}
 label.f{display:block;font-size:13px;margin-top:10px}
 label.f input,label.f textarea{display:block;width:100%;height:44px;margin-top:4px;border:1px solid #CBD0D8;border-radius:10px;padding:0 12px;font-size:16px}
+.qwrap{flex:1;min-width:0;position:relative;display:flex}
+.qwrap input{padding-right:44px}
+.scanbtn{position:absolute;right:2px;top:2px;width:36px;height:36px;border:0;border-radius:8px;background:transparent;display:flex;align-items:center;justify-content:center}
+#scan{position:fixed;inset:0;z-index:80;background:#000;display:none;flex-direction:column}
+#scan.on{display:flex}
+#scan video{flex:1;width:100%;min-height:0;object-fit:cover;background:#000}
+.scanbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;color:#fff;background:rgba(0,0,0,.6);font-size:14px}
+.scanbar button{min-height:40px;padding:0 16px;border:1px solid rgba(255,255,255,.5);border-radius:10px;background:transparent;color:#fff;font-weight:700}
+.scanframe{position:absolute;left:8%;right:8%;top:50%;height:26%;transform:translateY(-50%);border:3px solid rgba(255,255,255,.9);border-radius:12px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35);pointer-events:none}
+.scanframe::after{content:'';position:absolute;left:6%;right:6%;top:50%;height:2px;background:#EF4444}
+.scanmsg{padding:12px 14px calc(14px + env(safe-area-inset-bottom));color:#fff;background:rgba(0,0,0,.6);font-size:13px;line-height:1.6;text-align:center}
 </style>
 </head>
 <body>
 <div id="app"></div>
+<div id="scan" role="dialog" aria-modal="true" aria-label="バーコード読み取り">
+  <div class="scanbar"><b>バーコードを枠に合わせてください</b><button type="button" id="scanclose">閉じる</button></div>
+  <div style="position:relative;flex:1;display:flex;min-height:0"><video id="scanv" playsinline muted autoplay></video><div class="scanframe"></div></div>
+  <div class="scanmsg" id="scanmsg">JAN（箱のバーコード）を読み取ると、そのまま検索します</div>
+</div>
 <script>
 'use strict';
 const COND = ['新品', 'ほぼ新品', '非常に良い', '良い', '可'];
@@ -139,10 +155,19 @@ window.addEventListener('hashchange', route);
 async function doSearch(q) {
   q = q.trim(); if (!q) return;
   if (/^(B0[A-Z0-9]{8}|\d{9}[\dX])$/i.test(q)) { location.hash = '#/p/' + q.toUpperCase(); return; }
+  const jan = isJan(q);
   S.query = q; S.searching = true; S.error = ''; S.results = null;
   S.recent = [q].concat(S.recent.filter((x) => x !== q)).slice(0, 6); save('recent', S.recent);
   if (location.hash) location.hash = ''; S.view = 'search'; render();
-  try { S.results = await api({ action: 'search', q }); } catch (e) { S.error = e.message; }
+  try {
+    if (jan) {
+      // JAN → ASIN（仕入れ登録と同じ lookup を使う）。1件ならそのまま商品ページへ
+      const d = await api({ action: 'lookup', code: q });
+      const items = d.items || [];
+      if (items.length === 1) { S.searching = false; location.hash = '#/p/' + items[0].asin; return; }
+      S.results = { query: q, items, jan: true };
+    } else S.results = await api({ action: 'search', q });
+  } catch (e) { S.error = e.message; }
   S.searching = false; render();
 }
 
@@ -167,7 +192,7 @@ function header() {
   return `<div class="hdr">
     <button class="logo" data-act="home" aria-label="検索画面へ"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></button>
     <form id="sf"><label for="q" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">ASINまたはキーワード</label>
-      <input id="q" enterkeyhint="search" placeholder="ASIN または キーワード" value="${esc(S.query)}" autocomplete="off">
+      <span class="qwrap"><input id="q" enterkeyhint="search" placeholder="ASIN・JAN・キーワード" value="${esc(S.query)}" autocomplete="off"><button type="button" class="scanbtn" data-act="scan" data-v="search" aria-label="バーコードで検索" title="バーコードで検索"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3B414D" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button></span>
       <button class="btnb" type="submit">検索</button></form>
     <a class="icon" href="#/buy" aria-label="仕入れ入力" title="仕入れ入力・出品" style="text-decoration:none;${S.view === 'buy' ? 'background:#EEF2FF;border-color:var(--blue)' : ''}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${S.view === 'buy' ? '#1D4ED8' : '#3B414D'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></a>
     <button class="icon" data-act="settings" aria-label="設定"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3B414D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -185,7 +210,7 @@ function viewSearch() {
   else if (S.error) body = `<div class="err">${esc(S.error)}</div>`;
   else if (S.results) {
     const items = S.results.items || [];
-    body = `<div style="padding:4px 12px 6px" class="small muted">「${esc(S.results.query)}」の検索結果 ${items.length}件${S.results.cached ? '（保存済み）' : ''}</div>` +
+    body = `<div style="padding:4px 12px 6px" class="small muted">${S.results.jan ? 'JAN ' : ''}「${esc(S.results.query)}」の検索結果 ${items.length}件${S.results.cached ? '（保存済み）' : ''}${S.results.jan && items.length > 1 ? '<br>このJANには複数の商品があります（セット品・並行輸入など）。選んでください。' : ''}</div>` +
       (items.length ? items.map((it) => `<a class="card" href="#/p/${esc(it.asin)}">
         ${it.image ? `<img class="thumb" src="${esc(it.image)}" alt="" loading="lazy">` : '<div class="thumb"></div>'}
         <div style="flex:1;min-width:0">
@@ -199,7 +224,7 @@ function viewSearch() {
         </div></a>`).join('') : `<div class="load">見つかりませんでした</div>`);
   } else {
     body = `<div class="sec"><h2>商品をリサーチ</h2>
-      <p class="small muted" style="margin:6px 0 0;line-height:1.6">ASINかキーワードで検索します。ASINを入れると、すぐ商品のページを開きます。商品を開くとKeepaから過去1年の履歴を取得します（同じ日に2回目は保存データで表示）。</p>
+      <p class="small muted" style="margin:6px 0 0;line-height:1.6">ASIN・JAN・キーワードで検索します。ASINを入れると、すぐ商品のページを開きます。検索欄のバーコードボタンでカメラから読み取れます。商品を開くとKeepaから過去1年の履歴を取得します（同じ日に2回目は保存データで表示）。</p>
       ${S.recent.length ? `<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="small muted">最近の検索</span>${S.recent.map((r) => `<button class="chip" style="min-height:32px;padding:0 12px;border:1px solid var(--line);background:#FAFBFC;font-size:12px" data-act="recent" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div>` : ''}
     </div>`;
   }
@@ -604,7 +629,7 @@ function viewBuy() {
   const inp = (id, label, attrs) => `<label class="f" style="flex:1 1 140px;margin-top:6px">${label}<input id="${id}" ${attrs || ''}></label>`;
   const form = `<section class="sec">
     <h2>仕入れを登録</h2>
-    <form id="lkf" style="display:flex;gap:6px;margin-top:8px"><input id="lkc" placeholder="ASIN または JAN（バーコードの数字）" inputmode="text" autocomplete="off" value="${esc(b.pre)}" style="flex:1;min-width:0;height:44px;border:1px solid #CBD0D8;border-radius:10px;padding:0 12px;font-size:16px"><button class="btnb" style="height:44px">商品を確認</button></form>
+    <form id="lkf" style="display:flex;gap:6px;margin-top:8px"><input id="lkc" placeholder="ASIN または JAN（バーコードの数字）" inputmode="text" autocomplete="off" value="${esc(b.pre)}" style="flex:1;min-width:0;height:44px;border:1px solid #CBD0D8;border-radius:10px;padding:0 12px;font-size:16px"><button type="button" class="icon" data-act="scan" data-v="buy" aria-label="バーコードを読み取る" title="バーコードを読み取る" style="width:44px;height:44px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3B414D" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button><button class="btnb" style="height:44px">商品を確認</button></form>
     ${b.looking ? '<div class="small muted" style="margin-top:8px">Keepaで確認中…</div>' : ''}
     ${b.lookErr ? `<div class="err" style="margin:8px 0 0">${esc(b.lookErr)}</div>` : ''}
     ${L ? `<div style="display:flex;gap:10px;align-items:center;margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:10px">
@@ -846,6 +871,7 @@ document.addEventListener('click', async (e) => {
   if (a === 'events') return;
   if (a === 'home') { location.hash = ''; S.view = 'search'; S.error = ''; render(); }
   else if (a === 'settings') { S.settings = true; render(); }
+  else if (a === 'scan') { openScan(v); }
   else if (a === 'closeset') { S.settings = false; render(); }
   else if (a === 'recent') { document.getElementById('q').value = v; doSearch(v); }
   else if (a === 'period') { S.period = +v; S.hover = null; render(); }
@@ -874,6 +900,106 @@ document.addEventListener('click', async (e) => {
       else { msg.textContent = d.error || ('エラー ' + r.status); msg.style.color = '#B91C1C'; }
     } catch (err) { msg.textContent = '接続できません（URLを確認してください）'; msg.style.color = '#B91C1C'; }
   }
+});
+
+// ------------------------------------------------------------ バーコード読み取り
+// JAN/EANのチェックディジットが正しいか（8桁・12桁(UPC)・13桁）
+function isJan(c) {
+  if (!/^(\d{8}|\d{12,13})$/.test(c)) return false;
+  const d = c.split('').map(Number), last = d.pop(); let sum = 0;
+  d.reverse().forEach((n, i) => { sum += n * (i % 2 === 0 ? 3 : 1); });
+  return (10 - sum % 10) % 10 === last;
+}
+const SCAN_FMT = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+const SC = { stream: null, det: null, timer: 0, target: 'search', last: '', hits: 0, busy: false };
+let detPromise = null;
+function getDetector() {
+  if (detPromise) return detPromise;
+  detPromise = (async () => {
+    // Android Chromeなどは標準のBarcodeDetectorを使う
+    if ('BarcodeDetector' in window) {
+      try { const f = await window.BarcodeDetector.getSupportedFormats(); if (f.includes('ean_13')) return new window.BarcodeDetector({ formats: SCAN_FMT.filter((x) => f.includes(x)) }); } catch (e) {}
+    }
+    // iPhone（Safari）などは読み取りライブラリを読み込む
+    await new Promise((ok, ng) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.min.js';
+      sc.onload = ok; sc.onerror = () => ng(new Error('読み取り機能を読み込めませんでした（通信を確認してください）'));
+      document.head.appendChild(sc);
+    });
+    return new window.BarcodeDetectionAPI.BarcodeDetector({ formats: SCAN_FMT });
+  })();
+  detPromise.catch(() => { detPromise = null; });
+  return detPromise;
+}
+function scanMsg(t, err) { const m = document.getElementById('scanmsg'); m.textContent = t; m.style.color = err ? '#FCA5A5' : '#fff'; }
+async function openScan(target) {
+  SC.target = target; SC.last = ''; SC.hits = 0;
+  document.getElementById('scan').classList.add('on');
+  scanMsg('カメラを準備中…');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { scanMsg('このブラウザではカメラが使えません。数字を手入力してください。', true); return; }
+  try {
+    SC.det = await getDetector();
+    SC.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    if (!document.getElementById('scan').classList.contains('on')) { stopScan(); return; }
+    const v = document.getElementById('scanv'); v.srcObject = SC.stream; await v.play();
+    try { const tr = SC.stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {}; if (cap.focusMode && cap.focusMode.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {}
+    scanMsg('JAN（箱のバーコード）を読み取ると、そのまま' + (SC.target === 'buy' ? '商品を確認します' : '検索します'));
+    loopScan();
+  } catch (e) {
+    const n = e && e.name;
+    scanMsg(n === 'NotAllowedError' ? 'カメラの使用が許可されていません。ブラウザの設定でカメラを許可してください。' : n === 'NotFoundError' ? 'カメラが見つかりません。' : (e.message || 'カメラを起動できませんでした'), true);
+  }
+}
+function loopScan() {
+  clearTimeout(SC.timer);
+  SC.timer = setTimeout(async () => {
+    const v = document.getElementById('scanv');
+    if (!SC.stream || !SC.det) return;
+    if (v.readyState >= 2 && !SC.busy) {
+      SC.busy = true;
+      try {
+        const codes = await SC.det.detect(v);
+        const hit = codes.map((c) => String(c.rawValue || '').trim()).find(isJan);
+        if (hit) {
+          // 読み間違い防止：同じ数字を2回続けて読めたら確定
+          SC.hits = hit === SC.last ? SC.hits + 1 : 1; SC.last = hit;
+          if (SC.hits >= 2) { SC.busy = false; scanDone(hit); return; }
+        }
+      } catch (e) {}
+      SC.busy = false;
+    }
+    loopScan();
+  }, 120);
+}
+function stopScan() {
+  clearTimeout(SC.timer);
+  if (SC.stream) SC.stream.getTracks().forEach((t) => t.stop());
+  SC.stream = null;
+  const v = document.getElementById('scanv'); if (v) v.srcObject = null;
+  document.getElementById('scan').classList.remove('on');
+}
+function scanDone(code) {
+  try { if (navigator.vibrate) navigator.vibrate(80); } catch (e) {}
+  stopScan(); useCode(code, SC.target);
+}
+function useCode(code, target) {
+  if (target === 'buy' && S.view === 'buy') { S.buy.pre = code; S.buy.msg = ''; doLookup(code); }
+  else { const q = document.getElementById('q'); if (q) q.value = code; doSearch(code); }
+}
+document.getElementById('scanclose').addEventListener('click', stopScan);
+document.addEventListener('visibilitychange', () => { if (document.hidden && SC.stream) stopScan(); });
+
+// Bluetooth・USBのバーコードリーダー（キーボードとして入力される）：入力欄以外にいるときに読んでも検索する
+const KB = { buf: '', t: 0 };
+document.addEventListener('keydown', (e) => {
+  const el = document.activeElement, tag = el && el.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.getElementById('scan').classList.contains('on')) return;
+  const now = Date.now();
+  if (now - KB.t > 80) KB.buf = '';
+  KB.t = now;
+  if (/^\d$/.test(e.key)) KB.buf += e.key;
+  else if (e.key === 'Enter' && isJan(KB.buf)) { e.preventDefault(); const c = KB.buf; KB.buf = ''; useCode(c, S.view === 'buy' ? 'buy' : 'search'); }
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});

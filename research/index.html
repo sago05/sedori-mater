@@ -89,6 +89,13 @@ label.f input,label.f textarea{display:block;width:100%;height:44px;margin-top:4
 .scanframe{position:absolute;left:8%;right:8%;top:50%;height:26%;transform:translateY(-50%);border:3px solid rgba(255,255,255,.9);border-radius:12px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35);pointer-events:none}
 .scanframe::after{content:'';position:absolute;left:6%;right:6%;top:50%;height:2px;background:#EF4444}
 .scanmsg{padding:12px 14px calc(14px + env(safe-area-inset-bottom));color:#fff;background:rgba(0,0,0,.6);font-size:13px;line-height:1.6;text-align:center}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabbar a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;color:#6B7280;font-size:11px;font-weight:600;text-decoration:none}
+.tabbar a.on{color:var(--blue)}
+.tabbar a.on svg{stroke:var(--blue)}
+.tabbar .badge{position:absolute;top:-4px;right:-10px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#F59E0B;color:#fff;font-size:10px;font-weight:700;line-height:17px;text-align:center}
+main{padding-bottom:calc(72px + env(safe-area-inset-bottom)) !important}
+.ttl{flex:1;font-size:17px;font-weight:700;padding-left:4px}
 </style>
 </head>
 <body>
@@ -143,7 +150,9 @@ async function api(params) {
 function route() {
   const m = location.hash.match(/^#\/p\/([A-Z0-9]{10})/i);
   const bm = location.hash.match(/^#\/buy(?:\/([A-Z0-9]+))?/i);
-  if (m) openProduct(m[1].toUpperCase());
+  if (!bm && !/^#\/list/.test(location.hash)) S.resHash = location.hash || '#/';
+  if (/^#\/list/.test(location.hash)) { S.view = 'list'; S.lst = null; render(); loadBuyList(); }
+  else if (m) openProduct(m[1].toUpperCase());
   else if (bm) {
     S.view = 'buy'; S.lst = null; render(); loadBuyList();
     if (bm[1] && (!S.buy.look || S.buy.look.asin !== bm[1].toUpperCase())) { S.buy.pre = bm[1].toUpperCase(); doLookup(bm[1]); }
@@ -194,10 +203,28 @@ function header() {
     <form id="sf"><label for="q" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">ASINまたはキーワード</label>
       <span class="qwrap"><input id="q" enterkeyhint="search" placeholder="ASIN・JAN・キーワード" value="${esc(S.query)}" autocomplete="off"><button type="button" class="scanbtn" data-act="scan" data-v="search" aria-label="バーコードで検索" title="バーコードで検索"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3B414D" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button></span>
       <button class="btnb" type="submit">検索</button></form>
-    <a class="icon" href="#/buy" aria-label="仕入れ入力" title="仕入れ入力・出品" style="text-decoration:none;${S.view === 'buy' ? 'background:#EEF2FF;border-color:var(--blue)' : ''}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${S.view === 'buy' ? '#1D4ED8' : '#3B414D'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></a>
     <button class="icon" data-act="settings" aria-label="設定"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3B414D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>`;
 }
+
+function simpleHeader(title) {
+  return `<div class="hdr"><div class="ttl">${esc(title)}</div>
+    <button class="icon" data-act="settings" aria-label="設定"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3B414D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>`;
+}
+
+// 画面下のタブ（左からリサーチ・仕入れデータ・出品）
+function tabbar() {
+  const cur = S.view === 'buy' ? 'buy' : S.view === 'list' ? 'list' : 'res';
+  const wait = (S.buy.list || []).filter(needsListing).length;
+  const t = (k, href, label, path, badge) => `<a href="${href}" class="${cur === k ? 'on' : ''}" ${cur === k ? 'aria-current="page"' : ''}>
+    <span style="position:relative;display:flex"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>${badge ? `<span class="badge">${badge}</span>` : ''}</span>${label}</a>`;
+  return `<nav class="tabbar" aria-label="メニュー">
+    ${t('res', S.resHash || '#/', 'リサーチ', '<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>')}
+    ${t('buy', '#/buy', '仕入れデータ', '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>')}
+    ${t('list', '#/list', '出品', '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>', wait)}
+  </nav>`;
+}
+function needsListing(r) { return r['ASIN'] && String(r['出品状態'] || '').indexOf('出品済') !== 0; }
 
 function periodSeg() {
   return `<div class="seg">${PERIODS.map(([n, l]) => `<button class="${n === S.period ? 'on' : ''}" data-act="period" data-v="${n}">${l}</button>`).join('')}</div>`;
@@ -610,7 +637,7 @@ function makeSku(date, cond, asin, cost, qty) {
 async function loadBuyList() {
   S.buy.listErr = '';
   try { const d = await apiPost({ action: 'purchase_list' }); S.buy.list = d.items || []; } catch (e) { S.buy.listErr = e.message; }
-  if (S.view === 'buy') render();
+  if (S.view === 'buy' || S.view === 'list') render();
 }
 
 async function doLookup(code) {
@@ -664,15 +691,36 @@ function viewBuy() {
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="font-size:13px;line-height:1.35">${esc(r['商品名'])}</b><span class="small muted" style="white-space:nowrap">${esc(String(r['仕入日']).slice(0, 10))}</span></div>
       <div class="small muted" style="margin-top:3px;display:flex;flex-wrap:wrap;gap:2px 10px"><span>${esc(r['仕入先'])}</span><span>原価 <b style="color:var(--ink)">${yen(r['仕入原価'])}</b> × ${esc(r['個数'] || 1)}</span><span>${esc(r['コンディション'])}</span><span>${esc(r['発送方法'])}</span>${r['SKU'] ? `<span>SKU ${esc(r['SKU'])}</span>` : ''}</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center">
-        ${listed ? `<span class="chip" style="background:#DCFCE7;color:#166534;font-weight:700">${esc(r['出品状態'])}</span>` : (r['ASIN'] ? `<button data-act="listopen" data-v="${esc(r['受付ID'])}" style="min-height:36px;padding:0 14px;border:0;border-radius:8px;background:#F59E0B;color:#fff;font-weight:700">Amazonに出品</button>` : '')}
+        ${listed ? `<span class="chip" style="background:#DCFCE7;color:#166534;font-weight:700">${esc(r['出品状態'])}</span>` : (r['ASIN'] ? `<a class="chip" href="#/list" style="background:#FFF7E6;color:#92400E;font-weight:700;text-decoration:none">出品待ち ›</a>` : '')}
         ${done ? '<span class="chip" style="background:#F1F3F6;color:#4B5160">管理表に転記済</span>' : '<span class="chip" style="background:#EEF2FF;color:var(--blue)">転記待ち</span>'}
       </div></div>`;
   }).join('');
 
-  return header() + `<main>${form}
+  return simpleHeader('仕入れデータ') + `<main>${form}
     <section class="sec" style="padding:0"><div style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center"><h2>仕入れ受付</h2><button data-act="buyreload" style="min-height:32px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;background:#fff;font-size:12px;color:var(--blue)">再読み込み</button></div>
     <div class="small muted" style="padding:0 12px 8px">「転記待ち」の仕入れは、Claudeに「仕入れを転記して」と頼むと、管理IDを振って2026年度シートに書き込みます。</div>${list}</section>
     ${tokenLine()}</main>${S.lst ? listModal() : ''}`;
+}
+
+// ------------------------------------------------------------ 出品タブ
+function viewList() {
+  const b = S.buy;
+  const row = (r, btn) => `<div style="padding:10px 12px;border-top:1px solid var(--line2)">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="font-size:13px;line-height:1.35">${esc(r['商品名'])}</b><span class="small muted" style="white-space:nowrap">${esc(String(r['仕入日']).slice(0, 10))}</span></div>
+      <div class="small muted" style="margin-top:3px;display:flex;flex-wrap:wrap;gap:2px 10px"><span>ASIN <a href="#/p/${esc(r['ASIN'])}">${esc(r['ASIN'])}</a></span><span>原価 <b style="color:var(--ink)">${yen(r['仕入原価'])}</b> × ${esc(r['個数'] || 1)}</span><span>${esc(r['コンディション'])}</span><span>${esc(r['発送方法'])}</span></div>
+      <div style="margin-top:6px">${btn}</div></div>`;
+  let body;
+  if (b.listErr) body = `<div class="err">${esc(b.listErr)}</div>`;
+  else if (!b.list) body = '<div class="load"><div class="spin"></div>読み込み中…</div>';
+  else {
+    const all = b.list.slice().reverse();
+    const wait = all.filter(needsListing), done = all.filter((r) => String(r['出品状態'] || '').indexOf('出品済') === 0);
+    body = `<section class="sec" style="padding:0"><div style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center"><h2>出品待ち <span class="small muted">${wait.length}件</span></h2><button data-act="buyreload" style="min-height:32px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;background:#fff;font-size:12px;color:var(--blue)">再読み込み</button></div>
+      ${wait.length ? wait.map((r) => row(r, `<button data-act="listopen" data-v="${esc(r['受付ID'])}" style="min-height:38px;padding:0 16px;border:0;border-radius:8px;background:#F59E0B;color:#fff;font-weight:700">Amazonに出品</button>`)).join('') : '<div class="small muted" style="padding:0 12px 12px">出品待ちの商品はありません。仕入れデータタブで登録すると、ここに出ます。</div>'}</section>
+      <section class="sec" style="padding:0"><div style="padding:10px 12px"><h2>出品済み <span class="small muted">${done.length}件</span></h2></div>
+      ${done.length ? done.slice(0, 50).map((r) => row(r, `<span class="chip" style="background:#DCFCE7;color:#166534;font-weight:700">${esc(r['出品状態'])}</span>`)).join('') : '<div class="small muted" style="padding:0 12px 12px">まだありません</div>'}</section>`;
+  }
+  return simpleHeader('出品') + `<main>${body}${tokenLine()}</main>${S.lst ? listModal() : ''}`;
 }
 
 async function saveBuy() {
@@ -789,7 +837,7 @@ async function submitListing() {
 // ------------------------------------------------------------ 描画とイベント
 function render() {
   const app = document.getElementById('app');
-  app.innerHTML = (S.view === 'product' ? viewProduct() : S.view === 'buy' ? viewBuy() : viewSearch()) + (S.settings ? settingsModal() : '');
+  app.innerHTML = (S.view === 'product' ? viewProduct() : S.view === 'buy' ? viewBuy() : S.view === 'list' ? viewList() : viewSearch()) + tabbar() + (S.settings ? settingsModal() : '');
   if (S.view === 'product' && S.product && CH) { bindChart(); setHover(S.hover == null ? CH.n - 1 : S.hover); }
 }
 
@@ -1005,6 +1053,8 @@ document.addEventListener('keydown', (e) => {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
 if (!S.cfg.api || !S.cfg.token) S.settings = true;
 route();
+// 出品タブの件数表示のため、起動時に仕入れ受付を読んでおく
+if (S.cfg.api && S.cfg.token && !S.buy.list) loadBuyList().then(() => { if (S.view !== 'buy' && S.view !== 'list') render(); });
 </script>
 </body>
 </html>

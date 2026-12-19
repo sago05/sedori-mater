@@ -101,6 +101,9 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 #app{position:fixed;z-index:31;left:0;right:0;top:0;bottom:calc(57px + env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
 main{padding-bottom:16px !important}
 .ttl{flex:1;font-size:17px;font-weight:700;padding-left:4px}
+.qc{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:4px}
+.qc button{min-height:40px;padding:0 2px;border:1px solid #CBD0D8;border-radius:8px;background:#fff;color:#3B414D;font-size:12px;font-weight:600}
+.qc button.on{background:var(--blue);border-color:var(--blue);color:#fff}
 </style>
 </head>
 <body>
@@ -188,7 +191,7 @@ async function doSearch(q) {
 
 async function openProduct(asin, fresh) {
   S.view = 'product'; S.loading = true; S.error = ''; S.hover = null; S.zoom = false;
-  if (!S.product || S.product.asin !== asin) { S.product = null; S.vars = null; S.dprice = null; }
+  if (!S.product || S.product.asin !== asin) { S.product = null; S.vars = null; S.dprice = null; S.qmsg = null; }
   render(); document.getElementById('app').scrollTop = 0;
   try {
     const p = await api(fresh ? { action: 'product', asin, fresh: 1 } : { action: 'product', asin });
@@ -467,6 +470,15 @@ function viewProduct() {
       <label class="small" style="display:flex;flex-direction:column;gap:3px">販売手数料（%）${af ? '<span style="font-size:10px;color:#15803D">Amazonの実際の率</span>' : ''}<input id="gprate" type="number" inputmode="decimal" min="0" step="0.1" value="${af ? +(af.rate * 100).toFixed(2) : S.fee.rate}" ${af ? 'readonly aria-readonly="true" tabindex="-1"' : ''} style="width:90px;height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px;${af ? lockSt : ''}"></label>
       <label class="small" style="display:flex;flex-direction:column;gap:3px">FBA手数料（円）${afFba ? '<span style="font-size:10px;color:#15803D">Amazonの実額</span>' : ''}<input id="gpfba" type="number" inputmode="numeric" min="0" value="${afFba ? afFba.fba : S.fee.fba}" ${afFba ? 'readonly aria-readonly="true" tabindex="-1"' : ''} style="width:100px;height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px;${afFba ? lockSt : ''}"></label>
     </div>
+    <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line2)">
+      <div class="small" style="font-weight:700">コンディションを選んで仕入れ</div>
+      <div class="qc" role="radiogroup" aria-label="コンディション">${COND.map((c, i) => `<button type="button" role="radio" aria-checked="${i === S.qcond}" class="${i === S.qcond ? 'on' : ''}" data-act="qcond" data-v="${i}">${c}</button>`).join('')}</div>
+      <div style="display:flex;gap:8px;align-items:flex-end;margin-top:8px">
+        <label class="small" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">仕入先<input id="qsup" list="qsuplist" autocomplete="off" placeholder="例：エコリングオークション" value="${esc(S.qsup != null ? S.qsup : (S.sup[0] || ''))}" style="height:40px;padding:0 10px;border:1px solid #CBD0D8;border-radius:8px;font-size:15px;min-width:0"><datalist id="qsuplist">${S.sup.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>
+        <button type="button" class="btnb" data-act="qbuy" style="height:40px;flex:0 0 auto;padding:0 18px" ${S.qbusy ? 'disabled' : ''}>${S.qbusy ? '登録中…' : '仕入れ'}</button>
+      </div>
+      <div id="qmsg" class="small" style="margin-top:6px;min-height:1em;${S.qmsg && S.qmsg.err ? 'color:#B91C1C' : 'color:#15803D;font-weight:700'}">${S.qmsg ? esc(S.qmsg.t) + (S.qmsg.err ? '' : ' <a href="#/buy">仕入れデータで見る ›</a>') : ''}</div>
+    </div>
     <div class="small muted" style="margin-top:6px;line-height:1.5">FBA粗利＝最安値−販売手数料−FBA配送代行手数料−仕入れ値。${exactN ? `<b style="color:#15803D">Amazonの手数料見積もり（実額）で計算中</b>（${exactN}コンディション）` : '手数料は上の設定値で計算しています。'}仕入れ値は商品ごとに、この端末に保存されます。</div>
   </section>`;
 
@@ -633,6 +645,7 @@ const todayIso = () => { const d = new Date(Date.now() + 9 * 3600000); return d.
 S.buy = { look: null, looking: false, lookErr: '', list: null, listErr: '', saving: false, msg: '', pre: '' };
 S.lst = null;   // 出品モーダルの状態
 S.sup = load('sup', []);
+S.qcond = load('qcond', 3);
 S.note = load('note', '動作確認済みです。目立つ傷はありません。付属品は写真に写っているものがすべてです。');
 
 async function apiPost(body) {
@@ -651,7 +664,7 @@ function makeSku(date, cond, asin, cost, qty) {
 async function loadBuyList() {
   S.buy.listErr = '';
   try { const d = await apiPost({ action: 'purchase_list' }); S.buy.list = d.items || []; } catch (e) { S.buy.listErr = e.message; }
-  if (S.view === 'buy' || S.view === 'list') render();
+  if (S.view === 'buy' || S.view === 'list') render(); else document.getElementById('tabs').innerHTML = tabbar();
 }
 
 async function doLookup(code) {
@@ -912,6 +925,26 @@ function bindDist() {
   setDist(S.dprice);
 }
 
+// リサーチ画面から、仕入れ値＋コンディションでそのまま仕入れ受付に登録
+async function quickBuy() {
+  const p = S.product; if (!p || S.qbusy) return;
+  const cost = S.cost[p.asin];
+  const supEl = document.getElementById('qsup'); const sup = supEl ? supEl.value.trim() : ''; S.qsup = sup;
+  if (!(cost > 0)) { S.qmsg = { t: '仕入れ値を入れてください', err: true }; render(); const c = document.getElementById('gpcost'); if (c) c.focus(); return; }
+  const cond = S.qcond, date = todayIso(), ship = load('ship', '自己発送');
+  const item = { '仕入日': date, 'ASIN': p.asin, 'JAN': '', '商品名': p.title, '仕入先': sup, '仕入原価': cost, '楽天ポイント倍率': '', '使用ポイント': '',
+    '個数': 1, 'コンディション': COND[cond], '発送方法': ship, '出品状態': '未出品', '備考': '' };
+  item['SKU'] = makeSku(date, cond, p.asin, cost, 1);
+  S.qbusy = true; S.qmsg = null; render();
+  try {
+    await apiPost({ action: 'purchase_add', item });
+    if (sup) { S.sup = [sup].concat(S.sup.filter((x) => x !== sup)).slice(0, 15); save('sup', S.sup); }
+    S.qmsg = { t: '仕入れデータに登録しました（' + COND[cond] + '・' + yen(cost) + '）' };
+    loadBuyList();
+  } catch (e) { S.qmsg = { t: e.message, err: true }; }
+  S.qbusy = false; if (S.view === 'product') render();
+}
+
 document.addEventListener('submit', (e) => {
   if (e.target.id === 'sf') { e.preventDefault(); const q = document.getElementById('q').value; document.getElementById('q').blur(); doSearch(q); }
   if (e.target.id === 'lkf') { e.preventDefault(); const c = document.getElementById('lkc').value; S.buy.pre = c; S.buy.msg = ''; doLookup(c); return; }
@@ -932,6 +965,7 @@ function updBuySku() {
 document.addEventListener('input', (e) => {
   const id = e.target.id;
   if (/^b_(date|cost|qty|cond)$/.test(id)) { updBuySku(); return; }
+  if (id === 'qsup') { S.qsup = e.target.value; return; }
   if (S.lst && (id === 'l_price' || id === 'l_ship')) {
     const v = parseInt(e.target.value, 10);
     if (id === 'l_price') { S.lst.price = v > 0 ? v : null; S.lst.confirm = false; refreshFee(); }
@@ -965,6 +999,11 @@ document.addEventListener('click', async (e) => {
   if (a === 'home') { location.hash = ''; S.view = 'search'; S.error = ''; render(); }
   else if (a === 'settings') { S.settings = true; render(); }
   else if (a === 'scan') { openScan(v); }
+  else if (a === 'qcond') {
+    S.qcond = +v; save('qcond', S.qcond);
+    document.querySelectorAll('[data-act=qcond]').forEach((x) => { const on = +x.dataset.v === S.qcond; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
+  }
+  else if (a === 'qbuy') { quickBuy(); }
   else if (a === 'closeset') { S.settings = false; render(); }
   else if (a === 'recent') { document.getElementById('q').value = v; doSearch(v); }
   else if (a === 'period') { S.period = +v; S.hover = null; render(); }

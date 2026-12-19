@@ -60,6 +60,8 @@ h2{margin:0;font-size:16px}
 .xl{position:absolute;top:262px;transform:translateX(-90%) rotate(-35deg);transform-origin:right top;white-space:nowrap}
 .mk{position:absolute;pointer-events:none}
 .ov{position:absolute;inset:0;touch-action:pan-y;cursor:crosshair}
+.dxl{position:absolute;top:20px;bottom:0;width:0;border-left:2px solid #111827;margin-left:-1px;pointer-events:none;z-index:3}
+.dxv{position:absolute;top:0;transform:translateX(-50%);background:#111827;color:#fff;font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px;white-space:nowrap;pointer-events:none;z-index:4}
 .dist-row{position:relative;height:22px;margin-top:3px;background:#FAFBFC;border:1px solid var(--line2);border-radius:4px;overflow:hidden}
 .tblwrap{overflow:auto;max-height:600px}
 table.d{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:11px;line-height:1.25}
@@ -182,7 +184,7 @@ async function doSearch(q) {
 
 async function openProduct(asin, fresh) {
   S.view = 'product'; S.loading = true; S.error = ''; S.hover = null; S.zoom = false;
-  if (!S.product || S.product.asin !== asin) { S.product = null; S.vars = null; }
+  if (!S.product || S.product.asin !== asin) { S.product = null; S.vars = null; S.dprice = null; }
   render(); window.scrollTo(0, 0);
   try {
     const p = await api(fresh ? { action: 'product', asin, fresh: 1 } : { action: 'product', asin });
@@ -418,7 +420,7 @@ function tipHTML(d) {
 }
 
 // ------------------------------------------------------------ 商品画面
-let CH = null, KD = null;
+let CH = null, KD = null, DS = null;
 function viewProduct() {
   const p = S.product;
   if (S.loading && !p) return header() + `<main><div class="load"><div class="spin"></div>Keepaから取得中…<br><span class="small">ふだん数秒、Keepa側の更新が入ると20秒ほどかかります</span></div></main>`;
@@ -463,11 +465,15 @@ function viewProduct() {
   // 分布
   const allPr = [].concat.apply([], k.prices).map((x) => x.p);
   let dist = '<div class="small muted" style="margin-top:10px">期間内の販売推定がありません</div>';
+  DS = null;
   if (allPr.length) {
     const lo0 = Math.min.apply(null, allPr), hi0 = Math.max.apply(null, allPr), pad = Math.max((hi0 - lo0) * 0.04, 1000), lo = lo0 - pad, hi = hi0 + pad;
     const px = (v) => ((v - lo) / (hi - lo)) * 100;
+    DS = { lo, hi, px };
     const q = (a, f) => { const s = a.slice().sort((x, y) => x - y), ps = (s.length - 1) * f, l = Math.floor(ps), h = Math.ceil(ps); return Math.round((s[l] + (s[h] - s[l]) * (ps - l)) / 100) * 100; };
-    dist = `<div style="margin-top:10px;display:flex;flex-direction:column;gap:10px">${COND.map((name, c) => {
+    dist = `<div id="dwrap" style="position:relative;margin-top:6px;padding-top:24px;display:flex;flex-direction:column;gap:10px">
+      <div class="dxl" id="dxl" style="display:none"></div><div class="dxv" id="dxv" style="display:none"></div>
+      <div class="ov" id="dov" style="z-index:5" aria-label="タップした位置の金額を表示"></div>${COND.map((name, c) => {
       const pr = k.prices[c].map((x) => x.p);
       if (!pr.length) return `<div><div style="display:flex;justify-content:space-between"><b style="font-size:13px">${name} <span class="small muted" style="font-weight:400">0件</span></b><span class="small" style="color:#8A909C">期間内の販売なし</span></div><div class="dist-row"></div></div>`;
       const md = q(pr, .5), q1 = q(pr, .25), q3 = q(pr, .75);
@@ -548,7 +554,7 @@ function viewProduct() {
     ${varPanel}
     <section class="sec">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center"><div><h2>推定販売価格の分布</h2><div class="small muted" style="margin-top:2px">売れたと推定した価格を1件ずつ点で表示（送料込み）</div></div>${periodSeg()}</div>
-      <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:#4B5160"><span><i class="dot" style="background:#F97316;opacity:.6"></i>販売1件</span><span><i class="dot" style="background:#DCE4FB;border-radius:2px;width:12px"></i>集中帯</span><span><i class="dot" style="background:var(--blue);width:2px;border-radius:0;height:11px"></i>中央値</span></div>
+      <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:#4B5160"><span style="flex-basis:100%;color:var(--sub)">タップすると縦線と金額を表示、ドラッグで移動します</span><span><i class="dot" style="background:#F97316;opacity:.6"></i>販売1件</span><span><i class="dot" style="background:#DCE4FB;border-radius:2px;width:12px"></i>集中帯</span><span><i class="dot" style="background:var(--blue);width:2px;border-radius:0;height:11px"></i>中央値</span></div>
       ${dist}
     </section>
     <section style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)">
@@ -839,6 +845,7 @@ function render() {
   const app = document.getElementById('app');
   app.innerHTML = (S.view === 'product' ? viewProduct() : S.view === 'buy' ? viewBuy() : S.view === 'list' ? viewList() : viewSearch()) + tabbar() + (S.settings ? settingsModal() : '');
   if (S.view === 'product' && S.product && CH) { bindChart(); setHover(S.hover == null ? CH.n - 1 : S.hover); }
+  if (S.view === 'product' && S.product && DS) bindDist();
 }
 
 function setHover(i) {
@@ -866,6 +873,34 @@ function bindChart() {
   };
   ov.addEventListener('pointerdown', move);
   ov.addEventListener('pointermove', move);
+}
+
+// 推定販売価格の分布：タップで縦線＋金額、ドラッグで移動
+function setDist(v) {
+  const l = document.getElementById('dxl'), t = document.getElementById('dxv'), w = document.getElementById('dwrap');
+  if (!l || !DS) return;
+  if (v == null || v < DS.lo || v > DS.hi) { l.style.display = t.style.display = 'none'; return; }
+  const x = DS.px(v), W = w.clientWidth || 1;
+  l.style.left = x + '%'; l.style.display = '';
+  t.textContent = yen(v); t.style.display = '';
+  // 端で金額が切れないように寄せる
+  const half = (t.offsetWidth / 2) / W * 100;
+  t.style.left = Math.min(100 - half, Math.max(half, x)) + '%';
+}
+function bindDist() {
+  const ov = document.getElementById('dov'); if (!ov || !DS) return;
+  let down = false;
+  const at = (e) => {
+    const r = ov.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(r.width, 1)));
+    S.dprice = Math.round((DS.lo + (DS.hi - DS.lo) * f) / 100) * 100;
+    setDist(S.dprice);
+  };
+  ov.addEventListener('pointerdown', (e) => { down = true; at(e); });
+  ov.addEventListener('pointermove', (e) => { if (down || e.pointerType === 'mouse') at(e); });
+  const up = () => { down = false; };
+  ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up); ov.addEventListener('pointerleave', up);
+  setDist(S.dprice);
 }
 
 document.addEventListener('submit', (e) => {

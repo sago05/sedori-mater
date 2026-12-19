@@ -96,12 +96,16 @@ label.f input,label.f textarea{display:block;width:100%;height:44px;margin-top:4
 .tabbar a.on{color:var(--blue)}
 .tabbar a.on svg{stroke:var(--blue)}
 .tabbar .badge{position:absolute;top:-4px;right:-10px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#F59E0B;color:#fff;font-size:10px;font-weight:700;line-height:17px;text-align:center}
-main{padding-bottom:calc(72px + env(safe-area-inset-bottom)) !important}
+/* 下のタブがスクロールで動かないよう、画面全体は動かさず中身（#app）だけをスクロールさせる */
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+#app{position:fixed;z-index:31;left:0;right:0;top:0;bottom:calc(57px + env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
+main{padding-bottom:16px !important}
 .ttl{flex:1;font-size:17px;font-weight:700;padding-left:4px}
 </style>
 </head>
 <body>
 <div id="app"></div>
+<div id="tabs"></div>
 <div id="scan" role="dialog" aria-modal="true" aria-label="バーコード読み取り">
   <div class="scanbar"><b>バーコードを枠に合わせてください</b><button type="button" id="scanclose">閉じる</button></div>
   <div style="position:relative;flex:1;display:flex;min-height:0"><video id="scanv" playsinline muted autoplay></video><div class="scanframe"></div></div>
@@ -185,7 +189,7 @@ async function doSearch(q) {
 async function openProduct(asin, fresh) {
   S.view = 'product'; S.loading = true; S.error = ''; S.hover = null; S.zoom = false;
   if (!S.product || S.product.asin !== asin) { S.product = null; S.vars = null; S.dprice = null; }
-  render(); window.scrollTo(0, 0);
+  render(); document.getElementById('app').scrollTop = 0;
   try {
     const p = await api(fresh ? { action: 'product', asin, fresh: 1 } : { action: 'product', asin });
     S.product = p; S.loading = false; render();
@@ -847,7 +851,8 @@ async function submitListing() {
 // ------------------------------------------------------------ 描画とイベント
 function render() {
   const app = document.getElementById('app');
-  app.innerHTML = (S.view === 'product' ? viewProduct() : S.view === 'buy' ? viewBuy() : S.view === 'list' ? viewList() : viewSearch()) + tabbar() + (S.settings ? settingsModal() : '');
+  app.innerHTML = (S.view === 'product' ? viewProduct() : S.view === 'buy' ? viewBuy() : S.view === 'list' ? viewList() : viewSearch()) + (S.settings ? settingsModal() : '');
+  document.getElementById('tabs').innerHTML = tabbar();
   if (S.view === 'product' && S.product && CH) { bindChart(); setHover(S.hover == null ? CH.n - 1 : S.hover); }
   if (S.view === 'product' && S.product && DS) bindDist();
 }
